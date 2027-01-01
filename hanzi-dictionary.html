@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Hanzi Handwriting Dictionary</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#c33">
+<script src="https://cdn.jsdelivr.net/npm/pinyin-pro@3.19.6/dist/index.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, "Noto Sans SC", sans-serif;
+    background: #f2f4f8; color: #222; overscroll-behavior: none; }
+  #app { display: flex; height: 100%; gap: 12px; padding: 12px; }
+  .panel { background: #fff; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.12); padding: 12px; }
+  #left { flex: 1 1 55%; display: flex; flex-direction: column; min-width: 0; }
+  #right { flex: 1 1 45%; overflow-y: auto; min-width: 0; }
+  #padWrap { position: relative; flex: 1; min-height: 220px; border: 2px solid #c33; border-radius: 10px; background: #fffdf8; }
+  #padWrap::before, #padWrap::after { content: ""; position: absolute; pointer-events: none; }
+  #padWrap::before { left: 50%; top: 0; bottom: 0; border-left: 1px dashed #e3b5b5; }
+  #padWrap::after { top: 50%; left: 0; right: 0; border-top: 1px dashed #e3b5b5; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; border-radius: 10px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  button { font-size: 18px; padding: 10px 16px; border: 0; border-radius: 10px; background: #2b6cb0; color: #fff; }
+  button.alt { background: #718096; }
+  button.warn { background: #c53030; }
+  button:active { opacity: .7; }
+  #cands { display: flex; gap: 8px; overflow-x: auto; min-height: 64px; margin-top: 10px; }
+  .cand { font-size: 36px; min-width: 60px; height: 60px; background: #edf2f7; color: #111; padding: 0 8px; }
+  #word { font-size: 44px; min-height: 64px; padding: 4px 10px; background: #f7fafc; border: 2px solid #cbd5e0;
+    border-radius: 10px; flex: 1; letter-spacing: 4px; overflow-x: auto; white-space: nowrap; }
+  #pinyin { font-size: 30px; color: #c05621; margin: 10px 0 2px; font-weight: 600; }
+  #charPinyin { font-size: 16px; color: #777; margin-bottom: 8px; }
+  #trans { font-size: 22px; margin: 8px 0; color: #1a365d; }
+  .pos { font-weight: 700; color: #2f855a; margin-top: 12px; text-transform: capitalize; }
+  .defs { font-size: 19px; margin: 2px 0 0 0; line-height: 1.5; }
+  #status { font-size: 14px; color: #888; margin-top: 6px; min-height: 18px; }
+  .hint { color: #999; font-size: 18px; }
+  @media (orientation: portrait) { #app { flex-direction: column; } #left { flex: 1 1 55%; } #right { flex: 1 1 45%; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left" class="panel">
+    <div id="padWrap"><canvas id="pad"></canvas></div>
+    <div class="row">
+      <button id="undo" class="alt">↶ Undo stroke</button>
+      <button id="clear" class="warn">✕ Clear pad</button>
+      <label style="font-size:16px"><input type="checkbox" id="trad"> Traditional</label>
+      <label style="font-size:16px"><input type="checkbox" id="penOnly"> Stylus only (palm rejection)</label>
+      <label style="font-size:16px"><input type="checkbox" id="showCands" checked> Show candidates</label>
+    </div>
+    <div id="cands"><span class="hint">Write a character above…</span></div>
+  </div>
+
+  <div id="right" class="panel">
+    <div class="row" style="margin-top:0">
+      <div id="word"></div>
+      <button id="back" class="alt">⌫</button>
+      <button id="wclear" class="warn">Clear</button>
+    </div>
+    <div class="row">
+      <button id="speak">🔊 Listen</button>
+      <button id="lookup">🔍 Look up</button>
+      <label style="font-size:16px"><input type="checkbox" id="autoLookup"> Auto look-up</label>
+    </div>
+    <div id="pinyin"></div>
+    <div id="charPinyin"></div>
+    <div id="trans"></div>
+    <div id="dict"></div>
+    <div id="status"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('pad'), ctx = canvas.getContext('2d');
+  const wrap = $('padWrap');
+  const showBox = $('showCands');
+  const autoBox = $('autoLookup');
+  let strokes = [];
+  let current = null, timer = null, startTime = 0, recogId = 0;
+  let sawPen = false;
+
+  /* ---------- canvas ---------- */
+  function resize() {
+    const r = wrap.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    canvas.width = r.width * dpr; canvas.height = r.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    redraw();
+  }
+  function style() {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  }
+  function redraw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height); style();
+    strokes.concat(current ? [current] : []).forEach(s => {
+      ctx.lineWidth = 7; ctx.beginPath();
+      s.x.forEach((x, i) => i ? ctx.lineTo(x, s.y[i]) : ctx.moveTo(x, s.y[i]));
+      if (s.x.length === 1) ctx.lineTo(s.x[0] + .1, s.y[0]);
+      ctx.stroke();
+    });
+  }
+  window.addEventListener('resize', resize);
+
+  function pos(e) {
+    const r = canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'pen') sawPen = true;
+    if ($('penOnly').checked && e.pointerType === 'touch' && sawPen) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    clearTimeout(timer);
+    if (!strokes.length) startTime = performance.now();
+    const [x, y] = pos(e);
+    current = { x: [x], y: [y], t: [Math.round(performance.now() - startTime)], id: e.pointerId };
+    redraw();
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!current || e.pointerId !== current.id) return;
+    e.preventDefault();
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    (evs.length ? evs : [e]).forEach(ev => {
+      const [x, y] = pos(ev);
+      current.x.push(x); current.y.push(y);
+      current.t.push(Math.round(performance.now() - startTime));
+    });
+    redraw();
+  });
+  const end = e => {
+    if (!current || e.pointerId !== current.id) return;
+    strokes.push(current); current = null; redraw();
+    timer = setTimeout(recognise, showBox.checked ? 700 : 1200);
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  $('undo').onclick = () => {
+    clearTimeout(timer); strokes.pop(); redraw();
+    if (!strokes.length) return showCands([]);
+    showBox.checked ? recognise() : (timer = setTimeout(recognise, 1200));
+  };
+  $('clear').onclick = clearPad;
+  function clearPad() { strokes = []; current = null; clearTimeout(timer); redraw(); showCands([]); }
+
+  /* ---------- handwriting recognition (Google Input Tools) ---------- */
+  async function recognise() {
+    if (!strokes.length) return;
+    const id = ++recogId;
+    const r = canvas.getBoundingClientRect();
+    const ink = strokes.map(s => [s.x.map(Math.round), s.y.map(Math.round), s.t]);
+    const itc = $('trad').checked ? 'zh-hant-t-i0-handwrit' : 'zh-t-i0-handwrit';
+    const body = {
+      options: 'enable_pre_space',
+      requests: [{
+        writing_guide: { writing_area_width: Math.round(r.width), writing_area_height: Math.round(r.height) },
+        ink, language: $('trad').checked ? 'zh_TW' : 'zh_CN'
+      }]
+    };
+    setStatus('Recognising…');
+    try {
+      const res = await fetch(`https://inputtools.google.com/request?itc=${itc}&app=mobilesearch`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (id !== recogId) return;
+      if (data[0] !== 'SUCCESS') throw new Error('Recognition failed');
+      const list = data[1][0][1] || [];
+      setStatus('');
+      if (showBox.checked) showCands(list);
+      else if (list.length) { addChar(list[0]); clearPad(); }
+    } catch (err) {
+      setStatus('Recognition error (check internet connection): ' + err.message);
+    }
+  }
+
+  function showCands(list) {
+    const box = $('cands'); box.innerHTML = '';
+    if (!list.length) { box.innerHTML = '<span class="hint">Write a character above…</span>'; return; }
+    list.slice(0, 12).forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'cand'; b.textContent = c;
+      b.onclick = () => { addChar(c); clearPad(); };
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------- word buffer ---------- */
+  let word = '';
+  function addChar(c) { word += c; renderWord(); afterChange(); }
+  function afterChange() {
+    if (!word) { resetResult(); setStatus(''); return; }
+    if (autoBox.checked) lookup();
+    else { resetResult(); setStatus('Tap 🔍 Look up to search'); }
+  }
+  function renderWord() { $('word').textContent = word; }
+  $('back').onclick = () => { word = Array.from(word).slice(0, -1).join(''); renderWord(); afterChange(); };
+  $('wclear').onclick = () => { word = ''; renderWord(); resetResult(); setStatus(''); };
+  $('lookup').onclick = lookup;
+  $('speak').onclick = () => {
+    if (!word) return;
+    const u = new SpeechSynthesisUtterance(word); u.lang = 'zh-CN'; u.rate = .8;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  };
+  function resetResult() { ['pinyin', 'charPinyin', 'trans', 'dict'].forEach(i => $(i).innerHTML = ''); }
+  function setStatus(s) { $('status').textContent = s; }
+
+  /* ---------- pinyin + meaning ---------- */
+  function localPinyin(text) {
+    if (!window.pinyinPro) return null;
+    return {
+      whole: pinyinPro.pinyin(text, { toneType: 'symbol' }),
+      chars: Array.from(text).map(c => c + ' ' + pinyinPro.pinyin(c, { toneType: 'symbol', multiple: true }))
+    };
+  }
+
+  async function lookup() {
+    if (!word) return;
+    const text = word;
+    resetResult();
+    const lp = localPinyin(text);
+    if (lp) {
+      $('pinyin').textContent = lp.whole;
+      if (Array.from(text).length > 1) $('charPinyin').textContent = lp.chars.join('   ');
+      else $('charPinyin').textContent = '';
+    }
+    setStatus('Looking up meaning…');
+    const sl = $('trad').checked ? 'zh-TW' : 'zh-CN';
+    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + sl +
+      '&tl=en&dt=t&dt=rm&dt=bd&q=' + encodeURIComponent(text);
+    try {
+      const res = await fetch(url);
+      const d = await res.json();
+      if (text !== word) return;
+      let trans = '', translit = '';
+      (d[0] || []).forEach(seg => {
+        if (seg[0]) trans += seg[0];
+        if (typeof seg[3] === 'string' && !seg[0]) translit += seg[3];
+        else if (typeof seg[2] === 'string' && !seg[0]) translit += seg[2];
+      });
+      if (!lp && translit) $('pinyin').textContent = translit;
+      $('trans').textContent = trans ? '≈ ' + trans : '';
+
+      const dict = $('dict'); dict.innerHTML = '';
+      if (d[1] && d[1].length) {
+        d[1].forEach(entry => {
+          const pos = document.createElement('div'); pos.className = 'pos'; pos.textContent = entry[0];
+          const defs = document.createElement('div'); defs.className = 'defs';
+          defs.textContent = (entry[1] || []).join('; ');
+          dict.append(pos, defs);
+        });
+      } else {
+        await wiktionary(text);
+      }
+      setStatus('');
+    } catch (err) {
+      setStatus('Lookup error (check internet connection): ' + err.message);
+      await wiktionary(text);
+    }
+  }
+
+  async function wiktionary(text) {
+    try {
+      const res = await fetch('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(text));
+      if (!res.ok) return;
+      const d = await res.json();
+      const items = d.zh || d.mul || Object.values(d)[0] || [];
+      const dict = $('dict'); dict.innerHTML = '';
+      items.forEach(it => {
+        const pos = document.createElement('div'); pos.className = 'pos'; pos.textContent = it.partOfSpeech;
+        const defs = document.createElement('div'); defs.className = 'defs';
+        defs.innerHTML = it.definitions.slice(0, 5).map(x => '• ' + x.definition).join('<br>');
+        dict.append(pos, defs);
+      });
+      setStatus('Source: Wiktionary');
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- saved options ---------- */
+  showBox.checked = localStorage.getItem('showCands') !== '0';
+  function applyCandMode() { $('cands').style.display = showBox.checked ? 'flex' : 'none'; }
+  applyCandMode();
+  showBox.onchange = () => {
+    localStorage.setItem('showCands', showBox.checked ? '1' : '0');
+    applyCandMode(); clearTimeout(timer);
+    if (strokes.length) showBox.checked ? recognise() : (timer = setTimeout(recognise, 1200));
+  };
+
+  autoBox.checked = localStorage.getItem('autoLookup') === '1';
+  autoBox.onchange = () => {
+    localStorage.setItem('autoLookup', autoBox.checked ? '1' : '0');
+    if (autoBox.checked && word) lookup();
+  };
+
+  resize();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+})();
+</script>
+</body>
+</html>
