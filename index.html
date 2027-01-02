@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Chinese Practice</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#c33">
+<script src="https://cdn.jsdelivr.net/npm/pinyin-pro@3.19.6/dist/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3/dist/hanzi-writer.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: system-ui, "Noto Sans SC", sans-serif; background: #f2f4f8; color: #222; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 14px; }
+  .card { background: #fff; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.12); padding: 16px; margin-bottom: 14px; }
+  h1 { font-size: 24px; margin: 4px 0 12px; } h2 { font-size: 20px; margin: 4px 0 10px; } h3 { margin: 14px 0 6px; }
+  label { font-size: 17px; display: block; margin: 8px 0 4px; }
+  select, input[type=password], textarea { font-size: 20px; padding: 10px; width: 100%; border: 2px solid #cbd5e0; border-radius: 10px; font-family: inherit; }
+  textarea { min-height: 220px; }
+  button { font-size: 18px; padding: 10px 16px; border: 0; border-radius: 10px; background: #2b6cb0; color: #fff; margin: 4px 4px 4px 0; }
+  button:disabled { opacity: .4; }
+  button.alt { background: #718096; } button.warn { background: #c53030; } button.ok { background: #2f855a; }
+  button.big { font-size: 22px; padding: 14px 20px; } button.mini { font-size: 15px; padding: 6px 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row > * { flex: 1 1 140px; } .row > button { flex: 0 0 auto; }
+  #ans { font-size: 40px; letter-spacing: 4px; min-height: 64px; padding: 6px 12px; border: 2px solid #cbd5e0; border-radius: 10px; background: #f7fafc; }
+  #pad { position: relative; height: 240px; border: 2px solid #c33; border-radius: 10px; background: #fffdf8; margin-top: 8px; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #cands { display: flex; gap: 8px; overflow-x: auto; min-height: 56px; margin-top: 8px; }
+  .cand { font-size: 32px; min-width: 56px; height: 56px; background: #edf2f7; color: #111; padding: 0 8px; }
+  .msg { font-size: 18px; min-height: 26px; margin: 8px 0; }
+  .good { color: #2f855a; font-weight: 600; } .bad { color: #c53030; font-weight: 600; }
+  .big-pinyin { font-size: 26px; color: #c05621; font-weight: 600; }
+  .muted { color: #777; font-size: 16px; }
+  .bigtext { font-size: 54px; text-align: center; margin: 14px 0 4px; line-height: 1.3; }
+  .py { font-size: 28px; text-align: center; color: #c05621; min-height: 36px; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .opt { font-size: 30px; padding: 18px; background: #edf2f7; color: #111; margin: 0; }
+  .opt.right { background: #9ae6b4; } .opt.wrongc { background: #feb2b2; }
+  .miss { color: #c53030; font-weight: 700; text-decoration: underline; }
+  .ansShow { font-size: 34px; letter-spacing: 3px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { border-bottom: 1px solid #e2e8f0; padding: 6px; text-align: left; vertical-align: top; }
+  .hidden { display: none !important; }
+  .chk { display: flex; align-items: center; gap: 8px; font-size: 18px; margin: 6px 0; }
+  .chk input { width: 24px; height: 24px; }
+  #stTarget { display: inline-block; border: 2px solid #c33; border-radius: 10px; background: #fffdf8; line-height: 0; }
+  #stTarget svg { touch-action: none; }
+  .cur { color: #c33; border-bottom: 4px solid #c33; }
+  ul.ml { margin: 6px 0; padding-left: 22px; font-size: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <div id="sLogin" class="card">
+    <h1>Chinese Practice</h1>
+    <label for="code">Enter code</label>
+    <input id="code" type="password" inputmode="numeric" autocomplete="off">
+    <div class="row" style="margin-top:12px"><button id="btnLogin" class="big">Login</button></div>
+    <div id="loginMsg" class="msg bad"></div>
+    <textarea id="hashOut" class="hidden" style="min-height:90px;font-size:14px" readonly></textarea>
+  </div>
+
+  <div id="sLearner" class="card hidden"><h2>Who is learning?</h2><div id="learnerBtns" class="row"></div></div>
+
+  <!-- HOME -->
+  <div id="sHome" class="card hidden">
+    <h2 id="hello"></h2>
+    <div class="row">
+      <button id="goSpell" class="big">✍️ Spelling</button>
+      <button id="goRead" class="big ok">📖 Reading</button>
+      <button id="goEdit" class="big alt">📝 Word lists</button>
+      <button id="goParent" class="big alt">👀 Parent view</button>
+      <button id="goLogout" class="warn">Logout</button>
+    </div>
+  </div>
+
+  <!-- SETUP -->
+  <div id="sSetup" class="card hidden">
+    <h2 id="setupTitle"></h2>
+    <div id="levelInfo" class="big-pinyin"></div>
+    <div class="row">
+      <div><label>Mode</label><select id="mode"><option value="revision">Revision (not saved)</option><option value="challenge">Challenge (saved)</option></select></div>
+      <div><label>Source</label><select id="source"><option value="school">School spelling</option><option value="hcl">HCL (tuition)</option></select></div>
+      <div><label>Week</label><select id="week"></select></div>
+    </div>
+    <div id="spellOpts" class="row">
+      <div id="writingBox"><label>Writing</label><select id="writing"><option value="free">Free writing</option><option value="stroke">Stroke-order practice</option></select></div>
+    </div>
+    <div id="readOpts" class="row hidden">
+      <div><label>Activity</label><select id="ract"><option value="read">Read aloud (mic)</option><option value="listen">Listen &amp; pick</option></select></div>
+      <div id="thrBox"><label>Pass mark</label><select id="thr"><option value="0.6">60%</option><option value="0.7">70%</option><option value="0.8" selected>80%</option><option value="0.9">90%</option></select></div>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="btnLoad" class="ok">Load words</button><div id="bankInfo" class="muted"></div></div>
+    <div id="pickBox" class="hidden">
+      <label>How many items?</label>
+      <select id="count"><option>4</option><option>5</option><option selected>10</option><option>20</option><option value="all">All</option></select>
+      <div class="row" style="margin-top:10px"><button id="btnStart" class="big">▶ Start</button></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="back1" class="alt">⬅ Back</button></div>
+    <div id="setupMsg" class="msg bad"></div>
+  </div>
+
+  <!-- SPELLING -->
+  <div id="sSpell" class="card hidden">
+    <div class="row"><div id="qNo" class="muted"></div><div id="qScore" class="muted"></div></div>
+    <div class="row" style="margin-top:10px"><button id="btnPlay" class="big">🔊 Play</button><button id="btnSlow" class="alt">🐢 Slow</button></div>
+    <label class="chk"><input type="checkbox" id="showPyS"> Show pinyin</label>
+    <label class="chk"><input type="checkbox" id="recOn"> Recognition (show possible characters)</label>
+    <div id="ans"></div>
+    <div class="row" style="margin-top:6px"><button id="ansBack" class="alt">⌫</button><button id="ansClear" class="alt">Clear answer</button></div>
+    <div id="pad"><canvas id="cv"></canvas></div>
+    <div class="row" style="margin-top:6px"><button id="padUndo" class="alt">Undo stroke</button><button id="padClear" class="alt">Clear pad</button></div>
+    <div id="cands"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnCheck" class="big">🔎 Check</button>
+      <button id="btnDone" class="big ok">✔ Done</button>
+      <button id="btnSkip" class="alt">⏭ Skip</button>
+      <button id="btnRetry" class="alt hidden">🔁 Try again</button>
+      <button id="btnNext" class="big hidden">Next ➡</button>
+    </div>
+    <div id="feedback" class="msg"></div>
+    <div id="shown" class="ansShow"></div>
+    <div id="hint" class="big-pinyin"></div>
+    <div id="meaning" class="muted"></div>
+    <div id="mBox" class="hidden"><h3>Mistakes so far</h3><ul id="mList" class="ml"></ul></div>
+    <div class="row" style="margin-top:10px"><button id="btnQuit" class="alt">Quit</button></div>
+  </div>
+
+  <!-- STROKE PRACTICE -->
+  <div id="sStroke" class="card hidden">
+    <div class="row"><div id="stNo" class="muted"></div></div>
+    <div id="stText" class="bigtext"></div>
+    <div id="stPy" class="py"></div>
+    <div style="text-align:center"><div id="stTarget"></div></div>
+    <div id="stMsg" class="msg" style="text-align:center"></div>
+    <div class="row" style="justify-content:center">
+      <button id="stListen" class="alt">🔊 Listen</button>
+      <button id="stShow" class="alt">▶ Show order</button>
+      <button id="stRestart">🔁 Restart character</button>
+      <button id="stSkip" class="alt">⏭ Skip character</button>
+      <button id="stNext" class="big hidden">Next word ➡</button>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="stQuit" class="alt">Quit</button></div>
+  </div>
+
+  <!-- READING -->
+  <div id="sRead" class="card hidden">
+    <div class="row"><div id="rNo" class="muted"></div><div id="rScore" class="muted"></div></div>
+    <label class="chk"><input type="checkbox" id="showPy"> Show pinyin</label>
+    <div id="rText" class="bigtext"></div>
+    <div id="rPy" class="py"></div>
+    <div id="readPane"><div class="row" style="justify-content:center">
+      <button id="rListen" class="alt big">🔊 Listen</button><button id="rMic" class="big ok">🎤 Read aloud</button></div></div>
+    <div id="listenPane" class="hidden">
+      <div class="row" style="justify-content:center"><button id="lPlay" class="big">🔊 Play again</button></div>
+      <div id="opts" class="opts"></div>
+    </div>
+    <div id="rFeed" class="msg" style="text-align:center"></div>
+    <div id="rHeard" class="muted" style="text-align:center"></div>
+    <div id="rMeaning" class="muted" style="text-align:center"></div>
+    <div class="row" style="justify-content:center;margin-top:8px">
+      <button id="rSkip" class="alt hidden">⏭ Skip (show answer)</button>
+      <button id="rSelf" class="alt hidden">✔ I read it correctly</button>
+      <button id="rNext" class="big hidden">Next ➡</button>
+    </div>
+    <div id="rmBox" class="hidden"><h3>Mistakes so far</h3><ul id="rmList" class="ml"></ul></div>
+    <div class="row" style="margin-top:10px"><button id="rQuit" class="alt">Quit</button></div>
+  </div>
+
+  <!-- RESULT -->
+  <div id="sResult" class="card hidden">
+    <h2 id="resTitle">Finished</h2>
+    <div id="resultText" class="big-pinyin"></div>
+    <div id="resultWrong" class="muted"></div>
+    <div class="row" style="margin-top:12px"><button id="resDone" class="big">Done</button><button id="resAgain" class="alt">Try again</button></div>
+  </div>
+
+  <!-- EDITOR -->
+  <div id="sEditor" class="card hidden">
+    <h2>Word lists (saved on this tablet)</h2>
+    <div class="row">
+      <div><label>Level</label><select id="eLevel"><option value="pri3">Primary 3</option><option value="pri4">Primary 4</option></select></div>
+      <div><label>Source</label><select id="eSource"><option value="school">School spelling</option><option value="hcl">HCL (tuition)</option></select></div>
+      <div><label>Week</label><select id="eWeek"></select></div>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="eLoad" class="alt">Load current list</button></div>
+    <label>One item per line: <b>text | pinyin | meaning</b> (pinyin and meaning are optional)</label>
+    <textarea id="eText" placeholder="播放新闻 | bōfàng xīnwén | to broadcast the news"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="eSave" class="ok">💾 Save</button>
+      <button id="eDelete" class="warn">🗑 Delete saved list</button>
+      <button id="eExport" class="alt">⬇ Export this list (.json)</button>
+      <button id="eExportAll" class="alt">⬇ Export all lists</button>
+    </div>
+    <div id="eMsg" class="msg"></div>
+    <h3>Lists saved on this tablet</h3>
+    <div id="eSaved" class="muted"></div>
+    <div class="row" style="margin-top:12px"><button id="eBack" class="alt">⬅ Back</button></div>
+  </div>
+
+  <!-- PARENT -->
+  <div id="sParent" class="card hidden">
+    <h2>Parent view</h2>
+    <div id="parentBody"></div>
+    <div class="row" style="margin-top:12px"><button id="btnBackup" class="alt">⬇ Export progress</button><button id="parentBack" class="alt">⬅ Back</button></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  /* ================= SETTINGS ================= */
+  const LEARNERS = { Calvin: 'pri4', Anna: 'pri3' };
+  const LEVEL_NAME = { pri3: 'Primary 3', pri4: 'Primary 4' };
+  const SRC_NAME = { school: 'School', hcl: 'HCL' };
+  const SALT = 'spell-salt-v1';
+  const CODE_HASH = 'REPLACE_WITH_HASH';          // paste the hash here
+  const PROG_KEY = 'spellProgress', LIST_KEY = 'spellLists';
+  const SCREENS = ['sLogin','sLearner','sHome','sSetup','sSpell','sStroke','sRead','sResult','sEditor','sParent'];
+  const TYPE_LABEL = { spelling: 'Spelling', read: 'Read aloud', listen: 'Listen & pick' };
+
+  /* built-in word lists (used only if nothing saved on the tablet and no file on GitHub) */
+  const BUILTIN = {
+    'pri4-school-w1': { title: 'Pri 4 School – Week 1', items: [
+      ['播放新闻','bōfàng xīnwén','to broadcast the news'],['保守秘密','bǎoshǒu mìmì','to keep a secret'],
+      ['了解情况','liǎojiě qíngkuàng','to understand the situation'],['天气预报','tiānqì yùbào','weather forecast'],
+      ['提出建议','tíchū jiànyì','to make a suggestion'],['舞蹈精彩','wǔdǎo jīngcǎi','wonderful dance'],
+      ['忍不住','rěnbuzhù','cannot help (doing something)'],['感到疲倦','gǎndào píjuàn','to feel tired'],
+      ['投篮游戏','tóulán yóuxì','basketball shooting game'],['方言节目','fāngyán jiémù','dialect programme']] },
+    'pri3-school-w1': { title: 'Pri 3 School – Week 1', items: [
+      ['成为军人','chéngwéi jūnrén','to become a soldier'],['努力','nǔlì','to work hard'],['练习','liànxí','to practise'],
+      ['交功课','jiāo gōngkè','to hand in homework'],['希望','xīwàng','to hope; hope'],['举手','jǔshǒu',"to raise one's hand"],
+      ['读一遍','dú yíbiàn','to read it once'],['将来','jiānglái','in the future'],['司机','sījī','driver'],
+      ['你追我赶','nǐ zhuī wǒ gǎn','racing each other'],['复习','fùxí','to revise'],['实现愿望','shíxiàn yuànwàng','to fulfil a wish']] }
+  };
+  const SAMPLE0 = [['你好','nǐ hǎo','hello'],['谢谢','xièxie','thank you'],['学校','xuéxiào','school'],['我爱学校','wǒ ài xuéxiào','I love school']];
+
+  /* ================= HELPERS ================= */
+  function show(id) { SCREENS.forEach(s => $(s).classList.toggle('hidden', s !== id)); if (id === 'sSpell') setTimeout(resizePad, 50); }
+  async function sha(t) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  const norm = s => (s || '').replace(/[\s，。！？、,.!?；;：:"'“”‘’《》()（）【】\-…]/g, '');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const isHan = c => /[\u3400-\u9fff\uf900-\ufaff]/.test(c);
+  const pinyinOf = t => (window.pinyinPro ? pinyinPro.pinyin(t, { toneType: 'symbol' }) : '');
+  function speak(text, rate = 0.8, done) {
+    if (!text || !('speechSynthesis' in window)) { done && done(); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-CN'; u.rate = rate;
+    if (done) { u.onend = done; u.onerror = done; }
+    speechSynthesis.speak(u);
+  }
+  const jget = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+  const jset = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function hl(chars, hit) { return Array.from(chars).map((c, i) => hit && hit[i] === false ? `<span class="miss">${esc(c)}</span>` : esc(c)).join(''); }
+  function mistakeHTML(w) {
+    if (w.hit) return `${hl(w.expected, w.hit)} (${w.skipped ? 'skipped' : 'you wrote: ' + esc(w.got || '–')})`;
+    return `${esc(w.expected)} (${esc(w.got || '–')})`;
+  }
+  const keyOf = (l, s, w) => `${l}-${s}-w${w}`;
+  function fb(id, msg, cls) { $(id).textContent = msg; $(id).className = 'msg ' + (cls || ''); }
+
+  /* ================= LOGIN / NAV ================= */
+  let user = null, level = null, area = 'spell';
+  $('btnLogin').onclick = async () => {
+    const h = await sha(SALT + $('code').value.trim());
+    if (CODE_HASH === 'REPLACE_WITH_HASH') {
+      $('hashOut').classList.remove('hidden'); $('hashOut').value = h;
+      fb('loginMsg', 'Setup: copy the text below into CODE_HASH in index.html, then re-upload.', 'bad'); return;
+    }
+    if (h !== CODE_HASH) return fb('loginMsg', 'Wrong code', 'bad');
+    $('code').value = ''; fb('loginMsg', '');
+    const box = $('learnerBtns'); box.innerHTML = '';
+    Object.keys(LEARNERS).forEach(n => {
+      const b = document.createElement('button'); b.className = 'big'; b.textContent = n;
+      b.onclick = () => { user = n; level = LEARNERS[n]; $('hello').textContent = `Hi, ${n} (${LEVEL_NAME[level]})`; show('sHome'); };
+      box.appendChild(b);
+    });
+    show('sLearner');
+  };
+  $('goLogout').onclick = () => { user = null; speechSynthesis.cancel(); show('sLogin'); };
+  $('goSpell').onclick = () => openSetup('spell');
+  $('goRead').onclick = () => openSetup('read');
+  $('goEdit').onclick = () => { openEditor(); show('sEditor'); };
+  $('goParent').onclick = () => { renderParent(); show('sParent'); };
+  $('parentBack').onclick = () => show('sHome');
+  $('eBack').onclick = () => show('sHome');
+  $('back1').onclick = () => show('sHome');
+  function fillWeeks(sel) { if (!sel.options.length) for (let w = 0; w <= 20; w++) sel.add(new Option(w === 0 ? 'Week 0 (samples)' : 'Week ' + w, w)); }
+
+  /* ================= WORD BANK ================= */
+  async function getBank(l, s, w) {
+    const key = keyOf(l, s, w), saved = jget(LIST_KEY, {});
+    if (saved[key]) return { title: saved[key].title, items: saved[key].items, from: 'this tablet' };
+    try {
+      const res = await fetch(`words/${key}.json`, { cache: 'no-cache' });
+      if (res.ok) { const d = await res.json(); return { title: d.title || key, items: d.items, from: 'GitHub file' }; }
+    } catch (e) {}
+    if (+w === 0) return { title: `${LEVEL_NAME[l]} ${SRC_NAME[s]} – Week 0 (samples)`, items: SAMPLE0.map(a => ({ text: a[0], pinyin: a[1], meaning: a[2] })), from: 'built-in samples' };
+    if (s === 'school' && +w === 1 && BUILTIN[key]) return { title: BUILTIN[key].title, items: BUILTIN[key].items.map(a => ({ text: a[0], pinyin: a[1], meaning: a[2] })), from: 'built-in list' };
+    return null;
+  }
+
+  /* ================= SETUP ================= */
+  let bank = null;
+  function openSetup(a) {
+    area = a; fillWeeks($('week'));
+    $('setupTitle').textContent = a === 'spell' ? 'Spelling' : 'Reading';
+    $('levelInfo').textContent = `${user} · ${LEVEL_NAME[level]}`;
+    $('spellOpts').classList.toggle('hidden', a !== 'spell');
+    $('readOpts').classList.toggle('hidden', a !== 'read');
+    $('pickBox').classList.add('hidden'); $('bankInfo').textContent = ''; fb('setupMsg', '');
+    updSetup(); show('sSetup');
+  }
+  function updSetup() {
+    $('writingBox').classList.toggle('hidden', $('mode').value !== 'revision');
+    $('thrBox').classList.toggle('hidden', $('ract').value !== 'read');
+  }
+  ['mode', 'ract'].forEach(id => $(id).onchange = updSetup);
+  ['mode', 'source', 'week', 'writing', 'ract'].forEach(id => $(id).addEventListener('change', () => $('pickBox').classList.add('hidden')));
+  $('btnLoad').onclick = async () => {
+    fb('setupMsg', ''); $('pickBox').classList.add('hidden'); $('bankInfo').textContent = 'Loading…';
+    const key = keyOf(level, $('source').value, $('week').value);
+    bank = await getBank(level, $('source').value, $('week').value);
+    if (!bank || !bank.items || !bank.items.filter(i => i.text).length) {
+      bank = null; $('bankInfo').textContent = '';
+      return fb('setupMsg', `No words for this week yet (${key}). Add them in Word lists, or upload words/${key}.json.`, 'bad');
+    }
+    bank.items = bank.items.filter(i => i.text);
+    $('bankInfo').textContent = `${bank.title}: ${bank.items.length} item(s) · from ${bank.from}`;
+    $('pickBox').classList.remove('hidden');
+  };
+
+  let test = null;
+  const cfg = () => ({ level, source: $('source').value, week: $('week').value });
+  $('btnStart').onclick = () => {
+    const all = shuffle(bank.items.slice());
+    const n = $('count').value === 'all' ? all.length : Math.min(+$('count').value, all.length);
+    startWith(all.slice(0, n));
+  };
+  function startWith(items) {
+    const mode = $('mode').value;
+    if (area === 'spell') {
+      if (mode === 'revision' && $('writing').value === 'stroke') return startStroke(items);
+      test = { kind: 'spelling', mode, items, i: 0, marks: 0, total: 0, full: 0, wrong: [], locked: false, cfg: cfg() };
+      show('sSpell'); renderQ();
+    } else {
+      const act = $('ract').value;
+      if (act === 'listen' && bank.items.length < 2) return fb('setupMsg', 'Listen & pick needs at least 2 items in the week.', 'bad');
+      test = { kind: act, mode, thr: +$('thr').value, items, i: 0, score: 0, wrong: [], tries: 0, triesLog: [], done: false, cfg: cfg() };
+      show('sRead'); renderR();
+    }
+  }
+
+  /* ================= SPELLING ================= */
+  let answer = '';
+  const setAns = v => { answer = v; $('ans').textContent = v; };
+  const recOn = () => $('recOn').checked;
+  $('recOn').checked = localStorage.getItem('recOn') !== '0';
+  function applyRec() { $('btnCheck').classList.toggle('hidden', !recOn() || (test && test.locked)); if (!recOn()) $('cands').innerHTML = ''; }
+  $('recOn').onchange = () => { localStorage.setItem('recOn', recOn() ? '1' : '0'); applyRec(); };
+  $('showPyS').onchange = () => { if (!test.locked) $('hint').textContent = $('showPyS').checked ? (test.items[test.i].pinyin || pinyinOf(test.items[test.i].text)) : ''; };
+  $('btnPlay').onclick = () => speak(test.items[test.i].text);
+  $('btnSlow').onclick = () => speak(test.items[test.i].text, 0.5);
+  $('ansBack').onclick = () => { if (!test.locked) setAns(Array.from(answer).slice(0, -1).join('')); };
+  $('ansClear').onclick = () => { if (!test.locked) setAns(''); };
+  $('btnQuit').onclick = () => { if (confirm('Quit? This will not be saved.')) { speechSynthesis.cancel(); show('sSetup'); } };
+
+  function renderQ() {
+    const it = test.items[test.i];
+    $('qNo').textContent = `${test.mode === 'revision' ? 'Revision' : 'Challenge'} · Item ${test.i + 1} / ${test.items.length}`;
+    $('qScore').textContent = test.mode === 'challenge' ? `Score: ${test.marks}/${test.total} characters` : '';
+    setAns(''); fb('feedback', ''); $('shown').innerHTML = ''; $('meaning').textContent = '';
+    $('showPyS').checked = test.mode === 'revision';
+    $('hint').textContent = test.mode === 'revision' ? (it.pinyin || pinyinOf(it.text)) : '';
+    test.locked = false; clearPad(); applyRec();
+    ['btnDone', 'btnSkip'].forEach(b => $(b).classList.remove('hidden'));
+    $('btnNext').classList.add('hidden'); $('btnRetry').classList.add('hidden');
+    renderMistakes('mBox', 'mList');
+    setTimeout(() => { resizePad(); speak(it.text); }, 400);
+  }
+  function renderMistakes(boxId, listId) {
+    const show_ = test.mode === 'challenge' && test.wrong.length;
+    $(boxId).classList.toggle('hidden', !show_);
+    $(listId).innerHTML = test.wrong.map(w => `<li>${mistakeHTML(w)}</li>`).join('');
+  }
+
+  function gradeAns(ans, target) {
+    const a = Array.from(norm(ans)), b = Array.from(norm(target)), n = a.length, m = b.length;
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+      dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+    const hit = new Array(m).fill(false); let i = n, j = m;
+    while (i > 0 && j > 0) {
+      if (a[i - 1] === b[j - 1]) { hit[j - 1] = true; i--; j--; }
+      else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--;
+    }
+    return { b, hit, marks: dp[n][m], total: m, full: dp[n][m] === m && n === m };
+  }
+
+  function gradeItem(skipped) {
+    const it = test.items[test.i];
+    const g = gradeAns(skipped ? '' : answer, it.text);
+    test.locked = true;
+    test.marks += g.marks; test.total += g.total; if (g.full) test.full++;
+    if (!g.full) test.wrong.push({ expected: g.b.join(''), hit: g.hit, got: skipped ? '(skipped)' : answer, skipped });
+    if (skipped) fb('feedback', 'Skipped. The answer is:', 'bad');
+    else if (g.full) fb('feedback', '✔ Correct!', 'good');
+    else fb('feedback', `${g.marks} of ${g.total} characters right. The answer is:`, 'bad');
+    $('shown').innerHTML = hl(g.b.join(''), g.hit);
+    $('hint').textContent = it.pinyin || pinyinOf(it.text); $('meaning').textContent = it.meaning || '';
+    if (test.mode === 'challenge') $('qScore').textContent = `Score: ${test.marks}/${test.total} characters`;
+    ['btnDone', 'btnSkip', 'btnCheck'].forEach(b => $(b).classList.add('hidden'));
+    $('cands').innerHTML = ''; clearPad();
+    $('btnNext').classList.remove('hidden');
+    $('btnRetry').classList.toggle('hidden', test.mode !== 'revision');
+    renderMistakes('mBox', 'mList');
+    if (skipped) speak(it.text);
+  }
+
+  $('btnSkip').onclick = () => { if (!test.locked) gradeItem(true); };
+  $('btnRetry').onclick = () => {      // revision only
+    test.locked = false; setAns(''); fb('feedback', ''); $('shown').innerHTML = ''; clearPad(); applyRec();
+    ['btnDone', 'btnSkip'].forEach(b => $(b).classList.remove('hidden')); $('btnRetry').classList.add('hidden');
+  };
+  $('btnNext').onclick = () => { test.i++; test.i >= test.items.length ? finish() : renderQ(); };
+
+  $('btnCheck').onclick = async () => {
+    if (test.locked) return;
+    if (!strokes.length) return fb('feedback', 'Write a character first.', 'bad');
+    fb('feedback', 'Checking…');
+    try {
+      const list = await recognise(false);
+      fb('feedback', '');
+      const box = $('cands'); box.innerHTML = '';
+      list.slice(0, 12).forEach(c => {
+        const b = document.createElement('button'); b.className = 'cand'; b.textContent = c;
+        b.onclick = () => { setAns(answer + c); clearPad(); };
+        box.appendChild(b);
+      });
+      if (!list.length) fb('feedback', 'No match. Clear the pad and try again.', 'bad');
+    } catch (e) { fb('feedback', 'Recognition needs internet. Try again.', 'bad'); }
+  };
+
+  $('btnDone').onclick = async () => {
+    if (test.locked) return;
+    if (recOn()) {
+      if (strokes.length) return fb('feedback', 'Tap 🔎 Check and choose the character, or Clear pad first.', 'bad');
+      if (!answer) return fb('feedback', 'Write your answer first, or tap Skip.', 'bad');
+    } else {
+      if (!strokes.length) return fb('feedback', 'Write your answer first, or tap Skip.', 'bad');
+      $('btnDone').disabled = true; fb('feedback', 'Reading your writing…');
+      try {
+        const list = await recognise(true);
+        if (!list.length) throw new Error('none');
+        setAns(list[0]); clearPad();
+      } catch (e) { $('btnDone').disabled = false; return fb('feedback', 'Could not read the writing (needs internet). Try again or Skip.', 'bad'); }
+      $('btnDone').disabled = false;
+    }
+    gradeItem(false);
+  };
+
+  /* ---- handwriting pad (no automatic recognition) ---- */
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let strokes = [], cur = null, t0 = 0;
+  function resizePad() {
+    const r = $('pad').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (!r.width) return;
+    cv.width = r.width * dpr; cv.height = r.height * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); redraw();
+  }
+  function redraw() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111'; ctx.lineWidth = 7;
+    strokes.concat(cur ? [cur] : []).forEach(s => {
+      ctx.beginPath();
+      s.x.forEach((x, i) => i ? ctx.lineTo(x, s.y[i]) : ctx.moveTo(x, s.y[i]));
+      if (s.x.length === 1) ctx.lineTo(s.x[0] + .1, s.y[0]);
+      ctx.stroke();
+    });
+  }
+  function clearPad() { strokes = []; cur = null; redraw(); $('cands').innerHTML = ''; }
+  cv.addEventListener('pointerdown', e => {
+    if (!test || test.locked) return;
+    e.preventDefault(); cv.setPointerCapture(e.pointerId);
+    if (!strokes.length) t0 = performance.now();
+    const r = cv.getBoundingClientRect();
+    cur = { x: [e.clientX - r.left], y: [e.clientY - r.top], t: [Math.round(performance.now() - t0)], id: e.pointerId }; redraw();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!cur || e.pointerId !== cur.id) return;
+    const r = cv.getBoundingClientRect();
+    cur.x.push(e.clientX - r.left); cur.y.push(e.clientY - r.top); cur.t.push(Math.round(performance.now() - t0)); redraw();
+  });
+  const endStroke = e => { if (!cur || e.pointerId !== cur.id) return; strokes.push(cur); cur = null; redraw(); };
+  cv.addEventListener('pointerup', endStroke);
+  cv.addEventListener('pointercancel', endStroke);
+  $('padClear').onclick = () => { if (!test.locked) clearPad(); };
+  $('padUndo').onclick = () => { if (!test.locked) { strokes.pop(); redraw(); $('cands').innerHTML = ''; } };
+  window.addEventListener('resize', resizePad);
+
+  async function recognise() {
+    const r = cv.getBoundingClientRect();
+    const ink = strokes.map(s => [s.x.map(Math.round), s.y.map(Math.round), s.t]);
+    const body = { options: 'enable_pre_space', requests: [{
+      writing_guide: { writing_area_width: Math.round(r.width), writing_area_height: Math.round(r.height) }, ink, language: 'zh_CN' }] };
+    const res = await fetch('https://inputtools.google.com/request?itc=zh-t-i0-handwrit&app=mobilesearch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await res.json();
+    if (d[0] !== 'SUCCESS') throw new Error('fail');
+    return d[1][0][1] || [];
+  }
+
+  /* ================= STROKE-ORDER PRACTICE (revision only) ================= */
+  const st = { run: 0, writer: null };
+  function startStroke(items) {
+    if (!window.HanziWriter) return fb('setupMsg', 'Stroke library not loaded (needs internet).', 'bad');
+    test = { kind: 'stroke', mode: 'revision', items, i: 0, pos: [], c: 0 };
+    show('sStroke'); strokeItem();
+  }
+  function strokeItem() {
+    const it = test.items[test.i], arr = Array.from(it.text);
+    test.pos = arr.map((c, i) => isHan(c) ? i : -1).filter(i => i >= 0); test.c = 0;
+    $('stNo').textContent = `Stroke-order practice · Word ${test.i + 1} / ${test.items.length}`;
+    $('stPy').textContent = it.pinyin || pinyinOf(it.text);
+    $('stNext').classList.add('hidden');
+    if (!test.pos.length) return strokeNext();
+    setTimeout(() => speak(it.text), 300);
+    strokeChar();
+  }
+  function strokeChar() {
+    const it = test.items[test.i], arr = Array.from(it.text), p = test.pos[test.c], run = ++st.run;
+    $('stText').innerHTML = arr.map((c, i) => i === p ? `<span class="cur">${esc(c)}</span>` : esc(c)).join('');
+    const target = $('stTarget'); target.innerHTML = '';
+    const size = Math.max(200, Math.min(340, Math.floor(Math.min(innerWidth, innerHeight) * 0.5)));
+    fb('stMsg', `Write “${arr[p]}” one stroke at a time`);
+    st.writer = HanziWriter.create(target, arr[p], {
+      width: size, height: size, padding: 12, showCharacter: false, showOutline: true, drawingWidth: 10,
+      onLoadCharDataError: () => { if (run === st.run) { fb('stMsg', `No stroke data for “${arr[p]}” – skipping`, 'bad'); setTimeout(() => run === st.run && charDone(), 1200); } }
+    });
+    quizChar(run);
+  }
+  function quizChar(run) {
+    st.writer.quiz({
+      leniency: 1.2, showHintAfterMisses: 3, highlightOnComplete: true,
+      onCorrectStroke: () => run === st.run && fb('stMsg', '✓ Good – next stroke', 'good'),
+      onMistake: d => run === st.run && fb('stMsg', `✗ That was not the right stroke (stroke ${d.strokeNum + 1}). Try again, or tap ▶ Show order.`, 'bad'),
+      onComplete: () => { if (run !== st.run) return; fb('stMsg', '🎉 Correct stroke order!', 'good'); setTimeout(() => run === st.run && charDone(), 1000); }
+    });
+  }
+  function charDone() { if (test.c < test.pos.length - 1) { test.c++; strokeChar(); } else { st.run++; fb('stMsg', '✅ Word done', 'good'); $('stNext').classList.remove('hidden'); } }
+  function strokeNext() { test.i++; if (test.i >= test.items.length) { st.run++; $('resTitle').textContent = 'Finished'; $('resultText').textContent = 'Stroke-order practice finished 👍'; $('resultWrong').textContent = 'Practice is not saved.'; show('sResult'); } else strokeItem(); }
+  $('stNext').onclick = strokeNext;
+  $('stSkip').onclick = () => { st.run++; try { st.writer.cancelQuiz(); } catch (e) {} charDone(); };
+  $('stRestart').onclick = () => strokeChar();
+  $('stListen').onclick = () => speak(test.items[test.i].text);
+  $('stShow').onclick = () => {
+    const run = ++st.run; try { st.writer.cancelQuiz(); } catch (e) {}
+    fb('stMsg', 'Watch the correct stroke order…');
+    st.writer.animateCharacter({ onComplete: () => setTimeout(() => { if (run !== st.run) return; fb('stMsg', 'Your turn – write it again'); st.writer.hideCharacter(); quizChar(run); }, 700) });
+  };
+  $('stQuit').onclick = () => { st.run++; show('sSetup'); };
+
+  /* ================= READING ================= */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false;
+  const syl = t => { t = norm(t); if (!t) return []; return window.pinyinPro ? pinyinPro.pinyin(t, { toneType: 'none', type: 'array' }).map(s => s.toLowerCase()) : Array.from(t); };
+  function similarity(a, b) {
+    const n = a.length, m = b.length; if (!n || !m) return 0;
+    let prev = Array.from({ length: m + 1 }, (_, j) => j);
+    for (let i = 1; i <= n; i++) {
+      const row = [i];
+      for (let j = 1; j <= m; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = row;
+    }
+    return Math.max(0, 1 - prev[m] / Math.max(n, m));
+  }
+  $('showPy').onchange = () => { if (test && (test.kind === 'read')) $('rPy').textContent = $('showPy').checked ? (test.items[test.i].pinyin || pinyinOf(test.items[test.i].text)) : ''; };
+
+  function renderR() {
+    const it = test.items[test.i], isRead = test.kind === 'read', chal = test.mode === 'challenge';
+    $('rNo').textContent = `${chal ? 'Challenge' : 'Revision'} · Item ${test.i + 1} / ${test.items.length}`;
+    $('rScore').textContent = chal ? `Score: ${test.score}/${test.items.length}` : '';
+    $('showPy').checked = !chal;
+    $('readPane').classList.toggle('hidden', !isRead); $('listenPane').classList.toggle('hidden', isRead);
+    fb('rFeed', ''); $('rHeard').textContent = ''; $('rMeaning').textContent = '';
+    ['rNext', 'rSelf'].forEach(b => $(b).classList.add('hidden'));
+    $('rSkip').classList.toggle('hidden', !chal);
+    test.tries = 0; test.done = false; $('rMic').disabled = false;
+    renderMistakes('rmBox', 'rmList');
+    if (isRead) {
+      $('rText').textContent = it.text; $('rPy').textContent = $('showPy').checked ? (it.pinyin || pinyinOf(it.text)) : '';
+      if (!SR) { fb('rFeed', 'Mic recognition is not available here. Read it aloud, then mark yourself.'); $('rSelf').classList.remove('hidden'); }
+      if (!chal) $('rNext').classList.remove('hidden');
+    } else {
+      $('rText').textContent = '🔊'; $('rPy').textContent = '';
+      buildOptions(it); setTimeout(() => speak(it.text), 400);
+    }
+  }
+  $('rListen').onclick = () => speak(test.items[test.i].text);
+  $('lPlay').onclick = () => speak(test.items[test.i].text);
+
+  $('rMic').onclick = () => {
+    if (!SR || listening || test.done) return;
+    speechSynthesis.cancel();
+    rec = new SR(); rec.lang = 'zh-CN'; rec.maxAlternatives = 5; rec.interimResults = false;
+    let got = false;
+    rec.onstart = () => { listening = true; $('rMic').disabled = true; fb('rFeed', '🎤 Listening… read now'); };
+    rec.onresult = e => { got = true; evaluate([...e.results[0]].map(a => a.transcript)); };
+    rec.onerror = e => {
+      got = true;
+      fb('rFeed', e.error === 'not-allowed' ? 'Microphone blocked. Allow the mic for this site in Chrome.'
+        : e.error === 'no-speech' ? 'Did not hear anything. Tap 🎤 and try again.' : 'Mic problem (' + e.error + '). Check internet, or mark yourself.', 'bad');
+      if (e.error !== 'no-speech') $('rSelf').classList.remove('hidden');
+    };
+    rec.onend = () => { listening = false; $('rMic').disabled = test.done; if (!got) fb('rFeed', 'Did not hear anything. Tap 🎤 and try again.', 'bad'); };
+    try { rec.start(); } catch (e) { listening = false; }
+  };
+  function evaluate(alts) {
+    const it = test.items[test.i], want = syl(it.text);
+    let best = 0, heard = alts[0] || '';
+    alts.forEach(a => { const s = similarity(syl(a), want); if (s > best) { best = s; heard = a; } });
+    $('rHeard').textContent = `I heard: “${heard}” — accuracy ${Math.round(best * 100)}%`;
+    test.tries++;
+    if (best >= test.thr) { fb('rFeed', '✔ Well read!', 'good'); endItem(true, heard); }
+    else {
+      fb('rFeed', `Not quite (need ${Math.round(test.thr * 100)}%). Listen again, then retry (try ${test.tries}).`, 'bad');
+      $('rMic').disabled = true; speak(it.text, 0.7, () => { $('rMic').disabled = false; });
+    }
+  }
+  $('rSelf').onclick = () => { if (test.done) return; fb('rFeed', '✔ Marked correct', 'good'); endItem(true, '(self-marked)'); };
+  $('rSkip').onclick = () => {
+    if (test.done) return;
+    try { rec && rec.abort(); } catch (e) {}
+    const it = test.items[test.i];
+    fb('rFeed', 'Skipped. Listen to the correct answer.', 'bad');
+    if (test.kind === 'listen') { [...$('opts').children].forEach(x => { if (x.textContent === it.text) x.classList.add('right'); }); $('rText').textContent = it.text; }
+    else $('rText').textContent = it.text;
+    endItem(false, '(skipped)'); speak(it.text);
+  };
+  function endItem(ok, got) {
+    const it = test.items[test.i];
+    test.done = true; $('rMic').disabled = true; $('rSkip').classList.add('hidden'); $('rSelf').classList.add('hidden');
+    if (test.mode === 'challenge') {
+      if (ok) test.score++; else test.wrong.push({ expected: it.text, got, skipped: got === '(skipped)' });
+      test.triesLog.push(test.tries);
+      $('rScore').textContent = `Score: ${test.score}/${test.items.length}`;
+    }
+    $('rPy').textContent = it.pinyin || pinyinOf(it.text);
+    if (it.meaning) $('rMeaning').textContent = it.meaning;
+    $('rNext').classList.remove('hidden');
+    renderMistakes('rmBox', 'rmList');
+  }
+  function buildOptions(it) {
+    const others = shuffle(bank.items.filter(b => b.text !== it.text)).slice(0, 3);
+    const box = $('opts'); box.innerHTML = '';
+    shuffle([it, ...others]).forEach(o => {
+      const b = document.createElement('button'); b.className = 'opt'; b.textContent = o.text;
+      b.onclick = () => pick(b, o, it); box.appendChild(b);
+    });
+  }
+  function pick(btn, o, it) {
+    if (test.done) return;
+    if (o.text === it.text) { btn.classList.add('right'); fb('rFeed', '✔ Correct!', 'good'); $('rText').textContent = it.text; endItem(true, o.text); }
+    else { btn.classList.add('wrongc'); btn.disabled = true; test.tries++; fb('rFeed', 'Not that one. Listen again and pick.', 'bad'); speak(it.text, 0.7); }
+  }
+  $('rNext').onclick = () => { test.i++; test.i >= test.items.length ? finish() : renderR(); };
+  $('rQuit').onclick = () => { if (confirm('Quit? This will not be saved.')) { speechSynthesis.cancel(); try { rec && rec.abort(); } catch (e) {} show('sSetup'); } };
+
+  /* ================= FINISH ================= */
+  function finish() {
+    speechSynthesis.cancel();
+    const chal = test.mode === 'challenge', spell = test.kind === 'spelling';
+    $('resTitle').textContent = chal ? 'Challenge finished' : 'Revision finished';
+    if (chal) {
+      const rec_ = { date: new Date().toLocaleString('en-SG', { timeZone: 'Asia/Singapore' }), type: test.kind, mode: 'challenge',
+        level: test.cfg.level, source: test.cfg.source, week: test.cfg.week, wrong: test.wrong,
+        score: spell ? test.marks : test.score, total: spell ? test.total : test.items.length };
+      if (spell) { rec_.full = test.full; rec_.items = test.items.length; } else rec_.tries = test.triesLog;
+      const p = jget(PROG_KEY, {}); (p[user] = p[user] || []).push(rec_); jset(PROG_KEY, p);
+      $('resultText').textContent = spell
+        ? `${user}: ${test.marks}/${test.total} characters · ${test.full}/${test.items.length} items fully correct`
+        : `${user}: ${test.score} / ${test.items.length}`;
+      $('resultWrong').innerHTML = test.wrong.length ? '<b>Mistakes</b><ul class="ml">' + test.wrong.map(w => `<li>${mistakeHTML(w)}</li>`).join('') + '</ul>' : 'All correct 🎉';
+    } else { $('resultText').textContent = 'Revision finished 👍'; $('resultWrong').textContent = 'Revision is not saved.'; }
+    show('sResult');
+  }
+  $('resDone').onclick = () => show('sHome');
+  $('resAgain').onclick = () => {
+    const items = shuffle(test.items.slice());
+    if (test.kind === 'stroke') return startStroke(items);
+    if (test.kind === 'spelling') { test = Object.assign({}, test, { items, i: 0, marks: 0, total: 0, full: 0, wrong: [], locked: false }); show('sSpell'); renderQ(); }
+    else { test = Object.assign({}, test, { items, i: 0, score: 0, wrong: [], tries: 0, triesLog: [], done: false }); show('sRead'); renderR(); }
+  };
+
+  /* ================= WORD LIST EDITOR ================= */
+  function openEditor() {
+    fillWeeks($('eWeek')); $('eLevel').value = level || 'pri3'; $('eText').value = ''; fb('eMsg', ''); renderSaved();
+  }
+  const eKey = () => keyOf($('eLevel').value, $('eSource').value, $('eWeek').value);
+  const eTitle = () => `${LEVEL_NAME[$('eLevel').value]} ${SRC_NAME[$('eSource').value]} – Week ${$('eWeek').value}`;
+  function parseLines(t) {
+    return t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+      const p = l.split('|').map(x => x.trim()); const o = { text: p[0] };
+      if (p[1]) o.pinyin = p[1]; if (p[2]) o.meaning = p[2]; return o;
+    }).filter(o => o.text);
+  }
+  $('eLoad').onclick = async () => {
+    const b = await getBank($('eLevel').value, $('eSource').value, $('eWeek').value);
+    if (!b) { $('eText').value = ''; return fb('eMsg', 'Nothing saved for this week yet. Type the list below.'); }
+    $('eText').value = b.items.map(i => [i.text, i.pinyin || '', i.meaning || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+    fb('eMsg', `Loaded from ${b.from}.`);
+  };
+  $('eSave').onclick = () => {
+    const items = parseLines($('eText').value);
+    if (!items.length) return fb('eMsg', 'Type at least one item first.', 'bad');
+    const s = jget(LIST_KEY, {}); s[eKey()] = { title: eTitle(), items }; jset(LIST_KEY, s);
+    fb('eMsg', `Saved ${items.length} item(s) to ${eKey()} on this tablet.`, 'good'); renderSaved();
+  };
+  $('eDelete').onclick = () => {
+    const s = jget(LIST_KEY, {});
+    if (!s[eKey()]) return fb('eMsg', 'No saved list for this week.', 'bad');
+    if (confirm('Delete the saved list ' + eKey() + '?')) { delete s[eKey()]; jset(LIST_KEY, s); fb('eMsg', 'Deleted.'); renderSaved(); }
+  };
+  function download(name, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  }
+  $('eExport').onclick = () => {
+    const items = parseLines($('eText').value);
+    if (!items.length) return fb('eMsg', 'Type or load a list first.', 'bad');
+    download(eKey() + '.json', { title: eTitle(), items });
+  };
+  $('eExportAll').onclick = () => download('all-word-lists.json', jget(LIST_KEY, {}));
+  function renderSaved() {
+    const s = jget(LIST_KEY, {}), keys = Object.keys(s).sort(), box = $('eSaved'); box.innerHTML = '';
+    if (!keys.length) { box.textContent = 'None yet.'; return; }
+    keys.forEach(k => {
+      const b = document.createElement('button'); b.className = 'mini alt'; b.textContent = `${k} (${s[k].items.length})`;
+      b.onclick = () => {
+        const m = k.match(/^(pri\d)-(\w+)-w(\d+)$/); if (!m) return;
+        $('eLevel').value = m[1]; $('eSource').value = m[2]; $('eWeek').value = m[3]; $('eLoad').click();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  /* ================= PARENT VIEW ================= */
+  function renderParent() {
+    const p = jget(PROG_KEY, {}), body = $('parentBody'); body.innerHTML = '';
+    Object.keys(LEARNERS).forEach(n => {
+      const list = (p[n] || []).slice().reverse();
+      const h = document.createElement('h3'); h.textContent = `${n} – ${LEVEL_NAME[LEARNERS[n]]} (${list.length} saved challenge${list.length === 1 ? '' : 's'})`; body.appendChild(h);
+      if (!list.length) { const m = document.createElement('div'); m.className = 'muted'; m.textContent = 'No challenges yet.'; body.appendChild(m); }
+      else {
+        const t = document.createElement('table');
+        t.innerHTML = '<tr><th>Date</th><th>Type</th><th>Level</th><th>Source</th><th>Week</th><th>Score</th><th>Mistakes</th></tr>';
+        list.forEach(r => {
+          const sc = (r.type || 'spelling') === 'spelling' ? `${r.score}/${r.total} chars` + (r.items ? `<br>${r.full}/${r.items} items fully correct` : '') : `${r.score}/${r.total}`;
+          const wrong = (r.wrong || []).map(mistakeHTML).join('<br>') || '–';
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${esc(r.date)}</td><td>${esc(TYPE_LABEL[r.type || 'spelling'] || r.type)}</td><td>${esc(LEVEL_NAME[r.level] || r.level)}</td>
+            <td>${esc((r.source || '').toUpperCase())}</td><td>${esc(r.week)}</td><td>${sc}</td><td>${wrong}</td>`;
+          t.appendChild(tr);
+        });
+        body.appendChild(t);
+      }
+      const clr = document.createElement('button'); clr.className = 'warn'; clr.textContent = `Clear ${n}'s progress`;
+      clr.onclick = () => { if (confirm(`Delete all progress for ${n}?`)) { const q = jget(PROG_KEY, {}); delete q[n]; jset(PROG_KEY, q); renderParent(); } };
+      body.appendChild(clr);
+    });
+  }
+  $('btnBackup').onclick = () => download('progress-backup.json', jget(PROG_KEY, {}));
+
+  /* ================= START ================= */
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  resizePad();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+})();
+</script>
+</body>
+</html>
