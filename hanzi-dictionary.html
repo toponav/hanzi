@@ -7,6 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#c33">
 <script src="https://cdn.jsdelivr.net/npm/pinyin-pro@3.19.6/dist/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3/dist/hanzi-writer.min.js"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; font-family: system-ui, "Noto Sans SC", sans-serif;
@@ -24,18 +25,39 @@
   button { font-size: 18px; padding: 10px 16px; border: 0; border-radius: 10px; background: #2b6cb0; color: #fff; }
   button.alt { background: #718096; }
   button.warn { background: #c53030; }
+  button.ok { background: #2f855a; }
+  button.mini { font-size: 16px; padding: 6px 10px; }
+  button:disabled { opacity: .4; }
   button:active { opacity: .7; }
   #cands { display: flex; gap: 8px; overflow-x: auto; min-height: 64px; margin-top: 10px; }
   .cand { font-size: 36px; min-width: 60px; height: 60px; background: #edf2f7; color: #111; padding: 0 8px; }
   #word { font-size: 44px; min-height: 64px; padding: 4px 10px; background: #f7fafc; border: 2px solid #cbd5e0;
     border-radius: 10px; flex: 1; letter-spacing: 4px; overflow-x: auto; white-space: nowrap; }
-  #pinyin { font-size: 30px; color: #c05621; margin: 10px 0 2px; font-weight: 600; }
-  #charPinyin { font-size: 16px; color: #777; margin-bottom: 8px; }
-  #trans { font-size: 22px; margin: 8px 0; color: #1a365d; }
-  .pos { font-weight: 700; color: #2f855a; margin-top: 12px; text-transform: capitalize; }
-  .defs { font-size: 19px; margin: 2px 0 0 0; line-height: 1.5; }
+  #chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; min-height: 40px; }
+  .chip { font-size: 26px; background: #ebf8ff; border: 2px solid #90cdf4; border-radius: 20px; padding: 2px 6px 2px 14px;
+    display: flex; align-items: center; gap: 8px; }
+  .chip b { font-size: 16px; background: #bee3f8; border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; }
+  .card { border-top: 2px solid #e2e8f0; margin-top: 14px; padding-top: 10px; }
+  .chead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .chz { font-size: 40px; font-weight: 600; }
+  .cpy { font-size: 26px; color: #c05621; font-weight: 600; flex: 1; }
+  .charPinyin { font-size: 15px; color: #777; margin: 2px 0 4px; }
+  .trans { font-size: 20px; margin: 6px 0; color: #1a365d; }
+  .pos { font-weight: 700; color: #2f855a; margin-top: 8px; text-transform: capitalize; }
+  .defs { font-size: 18px; margin: 2px 0 0 0; line-height: 1.5; }
   #status { font-size: 14px; color: #888; margin-top: 6px; min-height: 18px; }
-  .hint { color: #999; font-size: 18px; }
+  .hint { color: #999; font-size: 16px; }
+
+  /* stroke-order quiz overlay */
+  #quiz { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #quizBox { background: #fff; border-radius: 16px; padding: 16px; max-width: 96vw; max-height: 96vh; overflow: auto;
+    display: flex; flex-direction: column; align-items: center; }
+  #quizTitle { font-size: 20px; font-weight: 600; margin-bottom: 8px; text-align: center; }
+  #quizTarget { border: 2px solid #c33; border-radius: 10px; background: #fffdf8; line-height: 0; }
+  #quizTarget svg { touch-action: none; }
+  #quizMsg { font-size: 20px; min-height: 28px; margin: 10px 0 0; text-align: center; color: #444; }
+  #quizMsg.ok { color: #2f855a; } #quizMsg.bad { color: #c53030; }
+
   @media (orientation: portrait) { #app { flex-direction: column; } #left { flex: 1 1 55%; } #right { flex: 1 1 45%; } }
 </style>
 </head>
@@ -49,6 +71,7 @@
       <label style="font-size:16px"><input type="checkbox" id="trad"> Traditional</label>
       <label style="font-size:16px"><input type="checkbox" id="penOnly"> Stylus only (palm rejection)</label>
       <label style="font-size:16px"><input type="checkbox" id="showCands" checked> Show candidates</label>
+      <label style="font-size:16px"><input type="checkbox" id="strokeChk"> Check stroke order</label>
     </div>
     <div id="cands"><span class="hint">Write a character above…</span></div>
   </div>
@@ -60,25 +83,44 @@
       <button id="wclear" class="warn">Clear</button>
     </div>
     <div class="row">
-      <button id="speak">🔊 Listen</button>
+      <button id="addWord" class="ok">➕ Add word (0/6)</button>
       <button id="lookup">🔍 Look up</button>
-      <label style="font-size:16px"><input type="checkbox" id="autoLookup"> Auto look-up</label>
+      <button id="testWord" class="alt">✍️ Test order</button>
     </div>
-    <div id="pinyin"></div>
-    <div id="charPinyin"></div>
-    <div id="trans"></div>
-    <div id="dict"></div>
+    <div class="row">
+      <button id="speak" class="alt">🔊 Listen</button>
+      <button id="listClear" class="warn">🗑 Clear list</button>
+    </div>
+    <div id="chips"></div>
     <div id="status"></div>
+    <div id="results"></div>
+  </div>
+</div>
+
+<!-- stroke-order test -->
+<div id="quiz">
+  <div id="quizBox">
+    <div id="quizTitle"></div>
+    <div id="quizTarget"></div>
+    <div id="quizMsg"></div>
+    <div class="row">
+      <button id="qShow" class="alt">▶ Show order</button>
+      <button id="qRetry">🔁 Restart</button>
+      <button id="qSkip" class="alt">Skip ⏭</button>
+      <button id="qClose" class="warn">Close</button>
+    </div>
   </div>
 </div>
 
 <script>
 (() => {
   const $ = id => document.getElementById(id);
+  const MAX_WORDS = 6;
+  const ALLOWED_MISTAKES = 0;      // wrong strokes tolerated before the correct order is shown
   const canvas = $('pad'), ctx = canvas.getContext('2d');
   const wrap = $('padWrap');
   const showBox = $('showCands');
-  const autoBox = $('autoLookup');
+  const strokeBox = $('strokeChk');
   let strokes = [];
   let current = null, timer = null, startTime = 0, recogId = 0;
   let sawPen = false;
@@ -90,9 +132,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     redraw();
   }
-  function style() {
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
-  }
+  function style() { ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111'; }
   function redraw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height); style();
     strokes.concat(current ? [current] : []).forEach(s => {
@@ -104,10 +144,7 @@
   }
   window.addEventListener('resize', resize);
 
-  function pos(e) {
-    const r = canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
-  }
+  function pos(e) { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'pen') sawPen = true;
     if ($('penOnly').checked && e.pointerType === 'touch' && sawPen) return;
@@ -189,27 +226,89 @@
     });
   }
 
-  /* ---------- word buffer ---------- */
+  /* ---------- word being written + stored list (max 6) ---------- */
   let word = '';
-  function addChar(c) { word += c; renderWord(); afterChange(); }
-  function afterChange() {
-    if (!word) { resetResult(); setStatus(''); return; }
-    if (autoBox.checked) lookup();
-    else { resetResult(); setStatus('Tap 🔍 Look up to search'); }
-  }
-  function renderWord() { $('word').textContent = word; }
-  $('back').onclick = () => { word = Array.from(word).slice(0, -1).join(''); renderWord(); afterChange(); };
-  $('wclear').onclick = () => { word = ''; renderWord(); resetResult(); setStatus(''); };
-  $('lookup').onclick = lookup;
-  $('speak').onclick = () => {
-    if (!word) return;
-    const u = new SpeechSynthesisUtterance(word); u.lang = 'zh-CN'; u.rate = .8;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
-  };
-  function resetResult() { ['pinyin', 'charPinyin', 'trans', 'dict'].forEach(i => $(i).innerHTML = ''); }
-  function setStatus(s) { $('status').textContent = s; }
+  let words = [];
+  let looked = false;   // true after a look-up; the next added word starts a fresh list
+  try { words = (JSON.parse(localStorage.getItem('hanziWords')) || []).slice(0, MAX_WORDS); } catch (e) { words = []; }
 
-  /* ---------- pinyin + meaning ---------- */
+  function saveWords() { localStorage.setItem('hanziWords', JSON.stringify(words)); }
+  function setStatus(s) { $('status').textContent = s; }
+  function renderWord() { $('word').textContent = word; }
+  function renderChips() {
+    const box = $('chips'); box.innerHTML = '';
+    words.forEach((w, i) => {
+      const c = document.createElement('div'); c.className = 'chip';
+      const t = document.createElement('span'); t.textContent = w;
+      const x = document.createElement('b'); x.textContent = '✕';
+      x.onclick = () => { words.splice(i, 1); saveWords(); renderChips(); };
+      c.append(t, x); box.appendChild(c);
+    });
+    $('addWord').textContent = `➕ Add word (${words.length}/${MAX_WORDS})`;
+  }
+
+  function addChar(c) {
+    word += c; renderWord(); setStatus('');
+    if (strokeBox.checked) openQuiz([c]);
+  }
+  function addWord() {
+    if (!word) { setStatus('Write a word first'); return false; }
+    if (looked) { words = []; $('results').innerHTML = ''; looked = false; }
+    if (words.length >= MAX_WORDS) { setStatus(`List is full (${MAX_WORDS}/${MAX_WORDS}). Tap 🔍 Look up.`); return false; }
+    words.push(word); word = ''; renderWord(); saveWords(); renderChips();
+    setStatus(words.length >= MAX_WORDS ? 'List full – tap 🔍 Look up' : '');
+    return true;
+  }
+  $('addWord').onclick = addWord;
+  $('back').onclick = () => { word = Array.from(word).slice(0, -1).join(''); renderWord(); };
+  $('wclear').onclick = () => { word = ''; renderWord(); setStatus(''); };
+  $('listClear').onclick = () => { words = []; looked = false; saveWords(); renderChips(); $('results').innerHTML = ''; setStatus(''); };
+  $('testWord').onclick = () => {
+    const t = word || words[words.length - 1] || '';
+    if (!t) return setStatus('Write or add a word first');
+    openQuiz(Array.from(t));
+  };
+  $('speak').onclick = () => speak(word || words.join('，'));
+  function speak(text) {
+    if (!text) return;
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-CN'; u.rate = .8;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+
+  /* ---------- look up all stored words ---------- */
+  $('lookup').onclick = async () => {
+    if (word) {
+      if (looked || words.length < MAX_WORDS) addWord();
+      else return setStatus(`List is full (${MAX_WORDS}). Clear the box or remove a word first.`);
+    }
+    if (!words.length) return setStatus('Add at least one word first');
+    looked = true;
+    const box = $('results'); box.innerHTML = '';
+    setStatus('Looking up…');
+    const cards = words.map(w => makeCard(w, box));
+    await Promise.all(cards.map((c, i) => lookupOne(words[i], c)));
+    setStatus('');
+  };
+
+  function makeCard(text, box) {
+    const card = document.createElement('div'); card.className = 'card';
+    const head = document.createElement('div'); head.className = 'chead';
+    const hz = document.createElement('span'); hz.className = 'chz'; hz.textContent = text;
+    const py = document.createElement('span'); py.className = 'cpy';
+    const sp = document.createElement('button'); sp.className = 'mini'; sp.textContent = '🔊';
+    const st = document.createElement('button'); st.className = 'mini alt'; st.textContent = '✍️';
+    sp.onclick = () => speak(text);
+    st.onclick = () => openQuiz(Array.from(text));
+    head.append(hz, py, sp, st);
+    const cp = document.createElement('div'); cp.className = 'charPinyin';
+    const tr = document.createElement('div'); tr.className = 'trans';
+    const dc = document.createElement('div');
+    const note = document.createElement('div'); note.className = 'hint';
+    card.append(head, cp, tr, dc, note);
+    box.appendChild(card);
+    return { py, cp, tr, dc, note };
+  }
+
   function localPinyin(text) {
     if (!window.pinyinPro) return null;
     return {
@@ -218,67 +317,139 @@
     };
   }
 
-  async function lookup() {
-    if (!word) return;
-    const text = word;
-    resetResult();
+  async function lookupOne(text, el) {
     const lp = localPinyin(text);
     if (lp) {
-      $('pinyin').textContent = lp.whole;
-      if (Array.from(text).length > 1) $('charPinyin').textContent = lp.chars.join('   ');
-      else $('charPinyin').textContent = '';
+      el.py.textContent = lp.whole;
+      if (Array.from(text).length > 1) el.cp.textContent = lp.chars.join('   ');
     }
-    setStatus('Looking up meaning…');
     const sl = $('trad').checked ? 'zh-TW' : 'zh-CN';
     const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + sl +
       '&tl=en&dt=t&dt=rm&dt=bd&q=' + encodeURIComponent(text);
     try {
       const res = await fetch(url);
       const d = await res.json();
-      if (text !== word) return;
       let trans = '', translit = '';
       (d[0] || []).forEach(seg => {
         if (seg[0]) trans += seg[0];
         if (typeof seg[3] === 'string' && !seg[0]) translit += seg[3];
         else if (typeof seg[2] === 'string' && !seg[0]) translit += seg[2];
       });
-      if (!lp && translit) $('pinyin').textContent = translit;
-      $('trans').textContent = trans ? '≈ ' + trans : '';
-
-      const dict = $('dict'); dict.innerHTML = '';
+      if (!lp && translit) el.py.textContent = translit;
+      el.tr.textContent = trans ? '≈ ' + trans : '';
       if (d[1] && d[1].length) {
         d[1].forEach(entry => {
-          const pos = document.createElement('div'); pos.className = 'pos'; pos.textContent = entry[0];
-          const defs = document.createElement('div'); defs.className = 'defs';
-          defs.textContent = (entry[1] || []).join('; ');
-          dict.append(pos, defs);
+          const p = document.createElement('div'); p.className = 'pos'; p.textContent = entry[0];
+          const df = document.createElement('div'); df.className = 'defs';
+          df.textContent = (entry[1] || []).join('; ');
+          el.dc.append(p, df);
         });
       } else {
-        await wiktionary(text);
+        await wiktionary(text, el);
       }
-      setStatus('');
     } catch (err) {
-      setStatus('Lookup error (check internet connection): ' + err.message);
-      await wiktionary(text);
+      el.note.textContent = 'Lookup error (check internet connection)';
+      await wiktionary(text, el);
     }
   }
 
-  async function wiktionary(text) {
+  async function wiktionary(text, el) {
     try {
       const res = await fetch('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(text));
       if (!res.ok) return;
       const d = await res.json();
       const items = d.zh || d.mul || Object.values(d)[0] || [];
-      const dict = $('dict'); dict.innerHTML = '';
+      el.dc.innerHTML = '';
       items.forEach(it => {
-        const pos = document.createElement('div'); pos.className = 'pos'; pos.textContent = it.partOfSpeech;
-        const defs = document.createElement('div'); defs.className = 'defs';
-        defs.innerHTML = it.definitions.slice(0, 5).map(x => '• ' + x.definition).join('<br>');
-        dict.append(pos, defs);
+        const p = document.createElement('div'); p.className = 'pos'; p.textContent = it.partOfSpeech;
+        const df = document.createElement('div'); df.className = 'defs';
+        df.innerHTML = it.definitions.slice(0, 5).map(x => '• ' + x.definition).join('<br>');
+        el.dc.append(p, df);
       });
-      setStatus('Source: Wiktionary');
+      el.note.textContent = 'Source: Wiktionary';
     } catch (e) { /* ignore */ }
   }
+
+  /* ---------- stroke-order test (Hanzi Writer) ---------- */
+  const quiz = { chars: [], i: 0, writer: null, busy: false, run: 0 };
+  const isHan = c => /[\u3400-\u9fff\uf900-\ufaff]/.test(c);
+
+  function setQuizMsg(t, cls) { const m = $('quizMsg'); m.textContent = t; m.className = cls || ''; }
+
+  function openQuiz(chars) {
+    chars = chars.filter(isHan);
+    if (!chars.length) return setStatus('No Chinese characters to test');
+    if (!window.HanziWriter) return setStatus('Stroke-order library not loaded (check internet connection)');
+    quiz.chars = chars; quiz.i = 0;
+    $('quiz').style.display = 'flex';
+    loadQuizChar();
+  }
+  function closeQuiz() {
+    quiz.run++;
+    try { quiz.writer && quiz.writer.cancelQuiz(); } catch (e) {}
+    $('quiz').style.display = 'none';
+    $('quizTarget').innerHTML = '';
+  }
+  function loadQuizChar() {
+    const c = quiz.chars[quiz.i], run = ++quiz.run;
+    quiz.busy = false;
+    const target = $('quizTarget'); target.innerHTML = '';
+    const size = Math.max(200, Math.min(380, Math.floor(Math.min(innerWidth, innerHeight) * 0.6)));
+    $('quizTitle').textContent = `Write “${c}” in the correct stroke order  (${quiz.i + 1}/${quiz.chars.length})`;
+    setQuizMsg('Write the first stroke…', '');
+    quiz.writer = HanziWriter.create(target, c, {
+      width: size, height: size, padding: 12,
+      showCharacter: false, showOutline: true,
+      strokeAnimationSpeed: 1.2, delayBetweenStrokes: 250,
+      drawingWidth: 10, showHintAfterMisses: false,
+      onLoadCharDataError: () => {
+        if (run !== quiz.run) return;
+        const last = quiz.i >= quiz.chars.length - 1;
+        setQuizMsg(`No stroke data for “${c}”` + (last ? '' : ' – skipped'), 'bad');
+        if (!last) setTimeout(() => { if (run === quiz.run) nextQuizChar(); }, 1200);
+      }
+    });
+    startQuiz(run);
+  }
+  function startQuiz(run) {
+    quiz.writer.quiz({
+      leniency: 1.2,
+      showHintAfterMisses: false,
+      highlightOnComplete: true,
+      onCorrectStroke: () => { if (run === quiz.run) setQuizMsg('✓ Good – next stroke', 'ok'); },
+      onMistake: d => {
+        if (run !== quiz.run || quiz.busy) return;
+        if (d.totalMistakes > ALLOWED_MISTAKES) showCorrect(run, '✗ Wrong stroke order. Watch the correct sequence…');
+      },
+      onComplete: () => {
+        if (run !== quiz.run) return;
+        setQuizMsg('🎉 Correct stroke order!', 'ok');
+        setTimeout(() => { if (run === quiz.run) nextQuizChar(); }, 1000);
+      }
+    });
+  }
+  function showCorrect(run, msg) {
+    const w = quiz.writer;
+    quiz.busy = true;
+    w.cancelQuiz();
+    setQuizMsg(msg, 'bad');
+    w.animateCharacter({
+      onComplete: () => setTimeout(() => {
+        if (run !== quiz.run) return;
+        quiz.busy = false;
+        setQuizMsg('Your turn – write it again', '');
+        startQuiz(run);
+      }, 800)
+    });
+  }
+  function nextQuizChar() {
+    if (quiz.i < quiz.chars.length - 1) { quiz.i++; loadQuizChar(); }
+    else { quiz.run++; setQuizMsg('✅ All characters done', 'ok'); }
+  }
+  $('qShow').onclick = () => { if (!quiz.writer || quiz.busy) return; showCorrect(quiz.run, 'Watch the correct stroke order…'); };
+  $('qRetry').onclick = () => loadQuizChar();
+  $('qSkip').onclick = () => { quiz.run++; try { quiz.writer.cancelQuiz(); } catch (e) {} nextQuizChar(); };
+  $('qClose').onclick = closeQuiz;
 
   /* ---------- saved options ---------- */
   showBox.checked = localStorage.getItem('showCands') !== '0';
@@ -289,13 +460,10 @@
     applyCandMode(); clearTimeout(timer);
     if (strokes.length) showBox.checked ? recognise() : (timer = setTimeout(recognise, 1200));
   };
+  strokeBox.checked = localStorage.getItem('strokeChk') === '1';
+  strokeBox.onchange = () => localStorage.setItem('strokeChk', strokeBox.checked ? '1' : '0');
 
-  autoBox.checked = localStorage.getItem('autoLookup') === '1';
-  autoBox.onchange = () => {
-    localStorage.setItem('autoLookup', autoBox.checked ? '1' : '0');
-    if (autoBox.checked && word) lookup();
-  };
-
+  renderChips();
   resize();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 })();
