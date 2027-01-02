@@ -48,6 +48,9 @@
   #stTarget svg { touch-action: none; }
   .cur { color: #c33; border-bottom: 4px solid #c33; }
   ul.ml { margin: 6px 0; padding-left: 22px; font-size: 20px; }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+  button.rec { background: #c53030; animation: pulse 1s infinite; }
+  button.rec:disabled { opacity: 1; }
 </style>
 </head>
 <body>
@@ -152,6 +155,7 @@
     <label class="chk"><input type="checkbox" id="showPy"> Show pinyin</label>
     <div id="rText" class="bigtext"></div>
     <div id="rPy" class="py"></div>
+    <div id="rLive" class="muted" style="text-align:center;min-height:24px"></div>
     <div id="readPane"><div class="row" style="justify-content:center">
       <button id="rListen" class="alt big">🔊 Listen</button><button id="rMic" class="big ok">🎤 Read aloud</button></div></div>
     <div id="listenPane" class="hidden">
@@ -170,7 +174,7 @@
     <div class="row" style="margin-top:10px"><button id="rQuit" class="alt">Quit</button></div>
   </div>
 
-  <!-- DICTIONARY (opens hanzi-dictionary.html inside the app) -->
+  <!-- DICTIONARY -->
   <div id="sDict" class="card hidden" style="padding:8px">
     <div class="row"><button id="dictBack" class="alt">⬅ Back</button></div>
     <iframe id="dictFrame" style="width:100%;height:80vh;border:0;margin-top:8px"></iframe>
@@ -226,10 +230,10 @@
   const SALT = 'spell-salt-v1';
   const CODE_HASH = 'REPLACE_WITH_HASH';          // optional: leave as is, the code is set on first login
   const PROG_KEY = 'spellProgress', LIST_KEY = 'spellLists';
+  const SILENCE_MS = 8000;                        // mic stops after 8 s of silence
   const SCREENS = ['sLogin','sLearner','sHome','sSetup','sSpell','sStroke','sRead','sResult','sEditor','sParent','sDict'];
   const TYPE_LABEL = { spelling: 'Spelling', read: 'Read aloud', listen: 'Listen & pick' };
 
-  /* built-in word lists (used only if nothing saved on the tablet and no file on GitHub) */
   const BUILTIN = {
     'pri4-school-w1': { title: 'Pri 4 School – Week 1', items: [
       ['播放新闻','bōfàng xīnwén','to broadcast the news'],['保守秘密','bǎoshǒu mìmì','to keep a secret'],
@@ -439,7 +443,7 @@
   }
 
   $('btnSkip').onclick = () => { if (!test.locked) gradeItem(true); };
-  $('btnRetry').onclick = () => {      // revision only
+  $('btnRetry').onclick = () => {
     test.locked = false; setAns(''); fb('feedback', ''); $('shown').innerHTML = ''; clearPad(); applyRec();
     ['btnDone', 'btnSkip'].forEach(b => $(b).classList.remove('hidden')); $('btnRetry').classList.add('hidden');
   };
@@ -582,8 +586,8 @@
 
   /* ================= READING ================= */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null, listening = false;
-  const syl = t => { t = norm(t); if (!t) return []; return window.pinyinPro ? pinyinPro.pinyin(t, { toneType: 'none', type: 'array' }).map(s => s.toLowerCase()) : Array.from(t); };
+  let rec = null, listening = false, micReady = false, silenceT = null;
+
   function similarity(a, b) {
     const n = a.length, m = b.length; if (!n || !m) return 0;
     let prev = Array.from({ length: m + 1 }, (_, j) => j);
@@ -594,7 +598,40 @@
     }
     return Math.max(0, 1 - prev[m] / Math.max(n, m));
   }
+  /* heard text -> per-character pinyin (tones ignored) */
+  function sylPairs(t) {
+    const chars = Array.from(norm(t));
+    let s = null;
+    if (chars.length && window.pinyinPro) {
+      try { s = pinyinPro.pinyin(chars.join(''), { toneType: 'none', type: 'array' }).map(x => String(x).toLowerCase()); } catch (e) {}
+    }
+    if (!s || s.length !== chars.length) {
+      s = chars.map(c => (window.pinyinPro && isHan(c)) ? pinyinPro.pinyin(c, { toneType: 'none' }).toLowerCase() : c.toLowerCase());
+    }
+    return { chars, s };
+  }
+  /* best matching stretch: extra words at the start or end are ignored */
+  function bestStretch(heardText, targetText) {
+    const H = sylPairs(heardText), want = sylPairs(targetText).s, n = H.s.length, m = want.length;
+    let best = { score: 0, from: 0, to: 0 };
+    if (!n || !m) return Object.assign(best, { chars: H.chars });
+    for (let i = 0; i < n; i++) {
+      for (let L = 1; L <= Math.min(m + 2, n - i); L++) {
+        let sc = similarity(H.s.slice(i, i + L), want);
+        const extra = n - L, allowed = 2 * m;            // too many extra words are not ignored
+        if (extra > allowed) sc *= m / (m + extra - allowed);
+        if (sc > best.score) best = { score: sc, from: i, to: i + L };
+      }
+    }
+    return Object.assign(best, { chars: H.chars });
+  }
+
   $('showPy').onchange = () => { if (test && (test.kind === 'read')) $('rPy').textContent = $('showPy').checked ? (test.items[test.i].pinyin || pinyinOf(test.items[test.i].text)) : ''; };
+
+  function micIdle() {
+    clearTimeout(silenceT); micReady = false;
+    const m = $('rMic'); m.classList.remove('rec'); m.textContent = '🎤 Read aloud'; $('rLive').textContent = '';
+  }
 
   function renderR() {
     const it = test.items[test.i], isRead = test.kind === 'read', chal = test.mode === 'challenge';
@@ -606,6 +643,8 @@
     ['rNext', 'rSelf'].forEach(b => $(b).classList.add('hidden'));
     $('rSkip').classList.toggle('hidden', !chal);
     test.tries = 0; test.done = false; $('rMic').disabled = false;
+    try { rec && rec.abort(); } catch (e) {}
+    micIdle();
     renderMistakes('rmBox', 'rmList');
     if (isRead) {
       $('rText').textContent = it.text; $('rPy').textContent = $('showPy').checked ? (it.pinyin || pinyinOf(it.text)) : '';
@@ -620,28 +659,59 @@
   $('lPlay').onclick = () => speak(test.items[test.i].text);
 
   $('rMic').onclick = () => {
-    if (!SR || listening || test.done) return;
+    if (!SR || test.done) return;
+    // while listening, tapping the button finishes the recording and marks what was heard
+    if (listening) { if (micReady) { clearTimeout(silenceT); fb('rFeed', '⏳ Checking your reading…'); try { rec.stop(); } catch (e) {} } return; }
     speechSynthesis.cancel();
-    rec = new SR(); rec.lang = 'zh-CN'; rec.maxAlternatives = 5; rec.interimResults = false;
-    let got = false;
-    rec.onstart = () => { listening = true; $('rMic').disabled = true; fb('rFeed', '🎤 Listening… read now'); };
-    rec.onresult = e => { got = true; evaluate([...e.results[0]].map(a => a.transcript)); };
+    const mic = $('rMic');
+    mic.disabled = true; mic.textContent = '⏳ Getting ready… wait';
+    fb('rFeed', '⏳ Getting the microphone ready… wait a moment'); $('rHeard').textContent = ''; $('rLive').textContent = '';
+    rec = new SR(); rec.lang = 'zh-CN'; rec.maxAlternatives = 5; rec.interimResults = true;
+    let got = false, errored = false;
+    const goReady = () => {
+      if (micReady) return; micReady = true;
+      mic.disabled = false; mic.classList.add('rec'); mic.textContent = '🔴 Speak now! Tap here when finished';
+      fb('rFeed', '🔴 Speak now!', 'bad');
+      clearTimeout(silenceT);
+      silenceT = setTimeout(() => { try { rec.stop(); } catch (e) {} }, SILENCE_MS);   // 8 s of silence
+    };
+    rec.onstart = () => { listening = true; setTimeout(goReady, 1200); };   // fallback if onaudiostart never fires
+    rec.onaudiostart = goReady;
+    rec.onspeechstart = () => { clearTimeout(silenceT); fb('rFeed', '👂 I can hear you…', 'good'); };
+    rec.onresult = e => {
+      clearTimeout(silenceT);
+      const r = e.results[e.results.length - 1];
+      if (!r.isFinal) { $('rLive').textContent = 'Hearing: ' + r[0].transcript; return; }
+      got = true; $('rLive').textContent = '';
+      fb('rFeed', '⏳ Checking your reading…');
+      evaluate([...r].map(a => a.transcript));
+    };
     rec.onerror = e => {
-      got = true;
+      if (e.error === 'aborted') return;
+      errored = true;
       fb('rFeed', e.error === 'not-allowed' ? 'Microphone blocked. Allow the mic for this site in Chrome.'
-        : e.error === 'no-speech' ? 'Did not hear anything. Tap 🎤 and try again.' : 'Mic problem (' + e.error + '). Check internet, or mark yourself.', 'bad');
+        : e.error === 'no-speech' ? "I didn't hear anything. Tap 🎤 and try again." : 'Mic problem (' + e.error + '). Check internet, or mark yourself.', 'bad');
       if (e.error !== 'no-speech') $('rSelf').classList.remove('hidden');
     };
-    rec.onend = () => { listening = false; $('rMic').disabled = test.done; if (!got) fb('rFeed', 'Did not hear anything. Tap 🎤 and try again.', 'bad'); };
-    try { rec.start(); } catch (e) { listening = false; }
+    rec.onend = () => {
+      listening = false; micIdle();
+      if (!got) {
+        mic.disabled = test.done;
+        if (!errored && !test.done) fb('rFeed', "I didn't hear anything. Tap 🎤 and try again.", 'bad');
+      }
+    };
+    try { rec.start(); } catch (e) { listening = false; micIdle(); mic.disabled = false; fb('rFeed', 'Could not start the mic. Tap 🎤 again.', 'bad'); }
   };
+
   function evaluate(alts) {
-    const it = test.items[test.i], want = syl(it.text);
-    let best = 0, heard = alts[0] || '';
-    alts.forEach(a => { const s = similarity(syl(a), want); if (s > best) { best = s; heard = a; } });
-    $('rHeard').textContent = `I heard: “${heard}” — accuracy ${Math.round(best * 100)}%`;
+    const it = test.items[test.i];
+    let best = null;
+    alts.forEach(a => { const r = bestStretch(a, it.text); if (!best || r.score > best.score) best = r; });
+    if (!best) best = { score: 0, from: 0, to: 0, chars: [] };
+    const ch = best.chars, heard = ch.join('');
+    $('rHeard').innerHTML = `I heard: “${esc(ch.slice(0, best.from).join(''))}<b style="color:#2f855a">${esc(ch.slice(best.from, best.to).join(''))}</b>${esc(ch.slice(best.to).join(''))}” — accuracy ${Math.round(best.score * 100)}% (extra words at the start or end are ignored)`;
     test.tries++;
-    if (best >= test.thr) { fb('rFeed', '✔ Well read!', 'good'); endItem(true, heard); }
+    if (best.score >= test.thr) { fb('rFeed', '✔ Well read!', 'good'); endItem(true, heard); }
     else {
       fb('rFeed', `Not quite (need ${Math.round(test.thr * 100)}%). Listen again, then retry (try ${test.tries}).`, 'bad');
       $('rMic').disabled = true; speak(it.text, 0.7, () => { $('rMic').disabled = false; });
@@ -651,6 +721,7 @@
   $('rSkip').onclick = () => {
     if (test.done) return;
     try { rec && rec.abort(); } catch (e) {}
+    micIdle();
     const it = test.items[test.i];
     fb('rFeed', 'Skipped. Listen to the correct answer.', 'bad');
     if (test.kind === 'listen') { [...$('opts').children].forEach(x => { if (x.textContent === it.text) x.classList.add('right'); }); $('rText').textContent = it.text; }
@@ -684,7 +755,7 @@
     else { btn.classList.add('wrongc'); btn.disabled = true; test.tries++; fb('rFeed', 'Not that one. Listen again and pick.', 'bad'); speak(it.text, 0.7); }
   }
   $('rNext').onclick = () => { test.i++; test.i >= test.items.length ? finish() : renderR(); };
-  $('rQuit').onclick = () => { if (confirm('Quit? This will not be saved.')) { speechSynthesis.cancel(); try { rec && rec.abort(); } catch (e) {} show('sSetup'); } };
+  $('rQuit').onclick = () => { if (confirm('Quit? This will not be saved.')) { speechSynthesis.cancel(); try { rec && rec.abort(); } catch (e) {} micIdle(); show('sSetup'); } };
 
   /* ================= FINISH ================= */
   function finish() {
