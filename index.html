@@ -60,7 +60,6 @@
     <input id="code" type="password" inputmode="numeric" autocomplete="off">
     <div class="row" style="margin-top:12px"><button id="btnLogin" class="big">Login</button></div>
     <div id="loginMsg" class="msg bad"></div>
-    <textarea id="hashOut" class="hidden" style="min-height:90px;font-size:14px" readonly></textarea>
   </div>
 
   <div id="sLearner" class="card hidden"><h2>Who is learning?</h2><div id="learnerBtns" class="row"></div></div>
@@ -72,6 +71,7 @@
       <button id="goSpell" class="big">✍️ Spelling</button>
       <button id="goRead" class="big ok">📖 Reading</button>
       <button id="goEdit" class="big alt">📝 Word lists</button>
+      <button id="goDict" class="big alt">📖 Dictionary</button>
       <button id="goParent" class="big alt">👀 Parent view</button>
       <button id="goLogout" class="warn">Logout</button>
     </div>
@@ -170,6 +170,12 @@
     <div class="row" style="margin-top:10px"><button id="rQuit" class="alt">Quit</button></div>
   </div>
 
+  <!-- DICTIONARY (opens hanzi-dictionary.html inside the app) -->
+  <div id="sDict" class="card hidden" style="padding:8px">
+    <div class="row"><button id="dictBack" class="alt">⬅ Back</button></div>
+    <iframe id="dictFrame" style="width:100%;height:80vh;border:0;margin-top:8px"></iframe>
+  </div>
+
   <!-- RESULT -->
   <div id="sResult" class="card hidden">
     <h2 id="resTitle">Finished</h2>
@@ -218,9 +224,9 @@
   const LEVEL_NAME = { pri3: 'Primary 3', pri4: 'Primary 4' };
   const SRC_NAME = { school: 'School', hcl: 'HCL' };
   const SALT = 'spell-salt-v1';
-  const CODE_HASH = 'REPLACE_WITH_HASH';          // paste the hash here
+  const CODE_HASH = 'REPLACE_WITH_HASH';          // optional: leave as is, the code is set on first login
   const PROG_KEY = 'spellProgress', LIST_KEY = 'spellLists';
-  const SCREENS = ['sLogin','sLearner','sHome','sSetup','sSpell','sStroke','sRead','sResult','sEditor','sParent'];
+  const SCREENS = ['sLogin','sLearner','sHome','sSetup','sSpell','sStroke','sRead','sResult','sEditor','sParent','sDict'];
   const TYPE_LABEL = { spelling: 'Spelling', read: 'Read aloud', listen: 'Listen & pick' };
 
   /* built-in word lists (used only if nothing saved on the tablet and no file on GitHub) */
@@ -269,13 +275,18 @@
 
   /* ================= LOGIN / NAV ================= */
   let user = null, level = null, area = 'spell';
+  const HASH_KEY = 'spellCodeHash';
+  const savedHash = () => (CODE_HASH !== 'REPLACE_WITH_HASH' ? CODE_HASH : localStorage.getItem(HASH_KEY));
+  if (!savedHash()) fb('loginMsg', 'First time on this tablet: enter the code you want to use (10526) and tap Login to set it.', '');
   $('btnLogin').onclick = async () => {
-    const h = await sha(SALT + $('code').value.trim());
-    if (CODE_HASH === 'REPLACE_WITH_HASH') {
-      $('hashOut').classList.remove('hidden'); $('hashOut').value = h;
-      fb('loginMsg', 'Setup: copy the text below into CODE_HASH in index.html, then re-upload.', 'bad'); return;
-    }
-    if (h !== CODE_HASH) return fb('loginMsg', 'Wrong code', 'bad');
+    const entered = $('code').value.trim();
+    if (!entered) return fb('loginMsg', 'Enter the code', 'bad');
+    let h;
+    try { h = await sha(SALT + entered); }
+    catch (e) { return fb('loginMsg', 'Login needs a secure (https) page. Open the https://toponav.github.io/hanzi/ address.', 'bad'); }
+    const stored = savedHash();
+    if (!stored) localStorage.setItem(HASH_KEY, h);
+    else if (h !== stored) return fb('loginMsg', 'Wrong code', 'bad');
     $('code').value = ''; fb('loginMsg', '');
     const box = $('learnerBtns'); box.innerHTML = '';
     Object.keys(LEARNERS).forEach(n => {
@@ -290,6 +301,8 @@
   $('goRead').onclick = () => openSetup('read');
   $('goEdit').onclick = () => { openEditor(); show('sEditor'); };
   $('goParent').onclick = () => { renderParent(); show('sParent'); };
+  $('goDict').onclick = () => { $('dictFrame').src = 'hanzi-dictionary.html'; show('sDict'); };
+  $('dictBack').onclick = () => { $('dictFrame').src = 'about:blank'; show('sHome'); };
   $('parentBack').onclick = () => show('sHome');
   $('eBack').onclick = () => show('sHome');
   $('back1').onclick = () => show('sHome');
